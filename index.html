@@ -335,7 +335,7 @@ svg.leaflet-zoom-animated{will-change:transform}
 
 <header>
   <h1>XC Revier <small>Fläche erfliegen, halten, verlieren</small></h1>
-  <div class="hdr-r"><select id="langSel" class="datebtn langsel" title="Sprache / Language / Idioma"><option value="de">DE</option><option value="en">EN</option><option value="es">ES</option></select><select id="seasonSel" class="datebtn seasonsel" title="Saison (1.10. bis 30.9.)"></select><select id="clubSel" class="datebtn clubsel" title="Club wählen"></select><button type="button" class="btn hbtn" id="introBtn" title="Intro-Video">▶ <span class="hl-txt">Intro</span></button><button type="button" class="btn hbtn" id="newsBtn" title="Was ist neu">🆕 <span class="hl-txt">Was ist neu</span></button><button type="button" class="btn hbtn" id="msgBtn" title="Kontakt">✉ <span class="hl-txt">Kontakt</span><span class="badge" id="msgBadge" hidden></span></button><span class="lbl" id="version">v86 (18.10. 19:10)</span></div>
+  <div class="hdr-r"><select id="langSel" class="datebtn langsel" title="Sprache / Language / Idioma"><option value="de">DE</option><option value="en">EN</option><option value="es">ES</option></select><select id="seasonSel" class="datebtn seasonsel" title="Saison (1.10. bis 30.9.)"></select><select id="clubSel" class="datebtn clubsel" title="Club wählen"></select><button type="button" class="btn hbtn" id="introBtn" title="Intro-Video">▶ <span class="hl-txt">Intro</span></button><button type="button" class="btn hbtn" id="newsBtn" title="Was ist neu">🆕 <span class="hl-txt">Was ist neu</span></button><button type="button" class="btn hbtn" id="msgBtn" title="Kontakt">✉ <span class="hl-txt">Kontakt</span><span class="badge" id="msgBadge" hidden></span></button><span class="lbl" id="version">v87 (23.11. 08:54)</span></div>
   <button type="button" class="mgear" id="mGear" aria-label="Hochladen und Einstellungen">⚙</button>
 </header>
 <div class="modal" id="modal" hidden><div class="modal-bg" id="modalBg"></div><div class="modal-box"><div class="modal-hd"><h2 id="modalTitle"></h2><button type="button" class="btn" id="modalClose">✕</button></div><div class="modal-body" id="modalBody"></div></div></div>
@@ -2086,6 +2086,7 @@ svg.leaflet-zoom-animated{will-change:transform}
       if(tok!==calcTok) return;
     }
   }
+  let checkpoint2=null; // zweiter Zwischenstand etwa eine Woche vor dem letzten Flugtag: Nachzügler-Uploads rechnen nur ab dort neu
   let checkpoint=null; // Zwischenstand nach dem letzten Flugtag (Reviere, Stücke, Historie), damit neue Tage nur angehängt werden
   function canResume(cp,fl,invalid){
     if(!cp||cp.rules!==RULES_VERSION||cp.club!==state.club||cp.season!==state.season||cp.fdmin!==FLIGHTDAY_MIN||state.excludeHidden) return false;
@@ -2106,7 +2107,12 @@ svg.leaflet-zoom-animated{will-change:transform}
     let terr={}, events=[], snaps=[]; const byDay={};
     fl.forEach(f=>{(byDay[f.date]=byDay[f.date]||[]).push(f); if(f.glider) gliderOfPilot[f.pilot]=f.glider; if(f.enClass) classOfPilot[f.pilot]=f.enClass;});
     const days=Object.keys(byDay).sort();
-    const resume=canResume(checkpoint,fl,invalid)?checkpoint:null;
+    const resume=canResume(checkpoint,fl,invalid)?checkpoint:(canResume(checkpoint2,fl,invalid)?checkpoint2:null);
+    const fdList=days.filter(x=>byDay[x].length>=FLIGHTDAY_MIN); const lastFD=fdList.length?fdList[fdList.length-1]:null;
+    const cp2Target=lastFD?[...fdList].reverse().find(x=>x<=addDays(lastFD,-7))||null:null;
+    let cp2=null; const oldCp2=checkpoint2;
+    if(resume&&cp2Target&&resume.date<=cp2Target) cp2=resume;
+    else if(oldCp2&&cp2Target&&oldCp2.date<=cp2Target&&canResume(oldCp2,fl,invalid)) cp2=oldCp2;
     let dayUnions=[], mineEver={}, exclHist=[], last=null, flightDays=0, lastFlew={}, pieces={};
     if(resume){
       const cp=JSON.parse(JSON.stringify(resume));
@@ -2205,6 +2211,7 @@ svg.leaflet-zoom-animated{will-change:transform}
         last={areas,base,excl:exclA,longHeld:longA,exclG};
         const score={}; for(const p in base) score[p]=base[p]+(bonus[p]||0)-(penA[p]||0);
         flightDays++; exclHist.push(exclG); while(exclHist.length>HOLD_DAYS+1) exclHist.shift(); cpDate=ds;
+        if(ds===cp2Target){ try{ cp2=JSON.parse(JSON.stringify({rules:RULES_VERSION,club:state.club,season:state.season,fdmin:FLIGHTDAY_MIN,date:ds,fl:fl.filter(f=>f.date<=ds).map(fkey),terr,dayUnions,mineEver,exclHist,last,flightDays,lastFlew,pieces})); }catch(e){ cp2=null; } }
         snaps.push({date:ds,flightDay:true,flights:todays.length,areas:{...areas},score,base:{...base},excl:{...exclA},longHeld:{...longA},bonus,pen:penA,decay:decayA,inactive:inactA,ageW:ageWA});
       }else{
         todays.forEach(({f,fg})=>events.push({f,shape:fg.shape,xc:fg.xc,area:areaKm2(fg.geom),inc:0,overlapOwn:0,captured:0,len:fg.len,excl:0,shared:0,base:0,bonus:0,bonusTxt:[],dayTotal:null,flightsToday:todays.length,restDay:true}));
@@ -2218,7 +2225,8 @@ svg.leaflet-zoom-animated{will-change:transform}
     if(roughUsed.length){ try{ $('#hint').textContent+=' Vereinfacht gerechnet (Form war zu verwinkelt): '+roughUsed.join(', ')+'.'; }catch(e){} }
     state.result={terr,events,snaps,fl,sig:sig0,fresh:true};
     if(cpDate){ const evCp=events.filter(e=>!e.invalid&&e.f.date<=cpDate).map(e=>{ const o={...e}; o.k=fkey(e.f); delete o.f; return o; });
-      checkpoint={rules:RULES_VERSION,club:state.club,season:state.season,fdmin:FLIGHTDAY_MIN,date:cpDate,fl:fl.filter(f=>f.date<=cpDate).map(fkey),terr,dayUnions,mineEver,exclHist,last,flightDays,lastFlew,pieces,events:evCp,snaps:snaps.filter(sn=>sn.date<=cpDate)}; }
+      checkpoint={rules:RULES_VERSION,club:state.club,season:state.season,fdmin:FLIGHTDAY_MIN,date:cpDate,fl:fl.filter(f=>f.date<=cpDate).map(fkey),terr,dayUnions,mineEver,exclHist,last,flightDays,lastFlew,pieces,events:evCp,snaps:snaps.filter(sn=>sn.date<=cpDate)};
+      checkpoint2=cp2&&cp2.date<cpDate?{...cp2,events:evCp.filter(o=>o.k.split('|')[1]<=cp2.date),snaps:snaps.filter(sn=>sn.date<=cp2.date)}:null; }
   }
 
   function scores(){
@@ -2326,6 +2334,7 @@ svg.leaflet-zoom-animated{will-change:transform}
     render(); loadLog(); refreshAdminUI(); }
 
   const CHANGELOG=[
+    {v:'87',d:'23.11.2026',t:['Schneller nach neuen Uploads: Zwischenstände werden gepackt gespeichert und fallen nicht mehr wegen Größe weg','Nachzügler: Flüge bis etwa eine Woche zurück rechnen nur ab dort neu, nicht mehr die ganze Saison']},
     {v:'86',d:'18.10.2026',t:['Schutz gegen Hänger beim Rechnen: Bleibt die Seite bei einem Revier stehen, wird es nach dem Neuladen vereinfacht gerechnet und unten genannt']},
     {v:'85',d:'06.10.2026',t:['Beim Speichern eines Ergebnisses steht jetzt der genaue Grund der Datenbank dabei (zu groß, zu oft, Code)']},
     {v:'84',d:'06.10.2026',t:['Neuer Knopf ▶ Intro oben: 23-Sekunden-Video, was das Spiel ist','Karte: Startausschnitt zeigt das Hauptrevier groß (alles im Umkreis von 50 km um die Mitte der Reviere). Urlaubsflüge in Spanien oder Italien bleiben auf der Karte, ziehen den Ausschnitt aber nicht mehr auf halb Europa auf']},
@@ -2397,7 +2406,7 @@ svg.leaflet-zoom-animated{will-change:transform}
     const sel=$('#seasonSel'); sel.innerHTML=list.map(y=>`<option value="${y}">${seasonLabel(y)}</option>`).join(''); sel.value=state.season; }
   async function switchSeason(y){ state.season=+y; $('#seasonSel').value=y; try{ localStorage.setItem('xc-season',String(y)); }catch(e){}
     try{ const u=new URL(location.href); u.searchParams.set('season',String(y)); history.replaceState(null,'',u); }catch(e){}
-    checkpoint=null; state.result=null; state.hidden.clear(); state.pinned=null; state.flPilot=''; state.flDate=null; state.selDate=null; state.editKey=null; state._mapKey=null;
+    checkpoint=null; checkpoint2=null; state.result=null; state.hidden.clear(); state.pinned=null; state.flPilot=''; state.flDate=null; state.selDate=null; state.editKey=null; state._mapKey=null;
     await loadClubData(); render(); loadLog(); }
   const clubName=id=>{ const c=state.clubs.find(x=>x.id===id); return c?c.name:id; };
   const clubOf=()=>state.clubs.find(c=>c.id===state.club)||null;
@@ -2406,7 +2415,7 @@ svg.leaflet-zoom-animated{will-change:transform}
     const sel=$('#clubSel'); sel.innerHTML=state.clubs.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.region?' · '+esc(c.region):''}</option>`).join(''); sel.value=state.club; }
   async function switchClub(id){ if(!state.clubs.some(c=>c.id===id)) return; state.club=id; $('#clubSel').value=id; try{ localStorage.setItem('xc-club',id); }catch(e){}
     try{ const u=new URL(location.href); u.searchParams.set('club',id); history.replaceState(null,'',u); }catch(e){}
-    applyClubSettings(); checkpoint=null; state.result=null; state.hidden.clear(); state.pinned=null; state.flPilot=''; state.flDate=null; state.selDate=null; state.editKey=null; state._mapKey=null;
+    applyClubSettings(); checkpoint=null; checkpoint2=null; state.result=null; state.hidden.clear(); state.pinned=null; state.flPilot=''; state.flDate=null; state.selDate=null; state.editKey=null; state._mapKey=null;
     await loadSeasons(); await loadClubData(); render(); loadLog(); refreshAdminUI(); }
   async function loadClubData(){
     state.flights=[]; setDb('lade '+clubName(state.club)+' …');
@@ -2415,7 +2424,7 @@ svg.leaflet-zoom-animated{will-change:transform}
     if(!state.flights.length){ state.result=null; render(); return; }
     let used=false;
     try{ const data=await loadResult(); if(data&&data.sig===inputSig()){ applyResult(data); render(); used=true; } else absorbCache(data); }catch(e){}
-    if(!used){ $('#hint').textContent+=checkpoint?' Rechne neue Flugtage dazu …':' Gespeichertes Ergebnis veraltet, wird neu gerechnet …'; busy('Rechne alle '+state.flights.length+' Flüge neu. Das dauert ein bis zwei Minuten, die Seite bleibt bedienbar …',0.05); const ok=await refresh(); if(ok){ const code=$('#clubCode').value.trim(); let saved=false; if(code){ busy('Speichere Ergebnis für alle Besucher …',null); try{ saved=await saveResult(code); }catch(e){} } busyDone(saved?'Fertig gerechnet und für alle gespeichert. Besucher müssen ab jetzt nicht mehr warten.':'Fertig gerechnet. Mit Code und "Neu berechnen" wird das Ergebnis für alle gespeichert, dann muss kein Besucher mehr warten.'); } }
+    if(!used){ $('#hint').textContent+=(checkpoint||checkpoint2)?' Rechne neue Flugtage dazu …':' Gespeichertes Ergebnis veraltet, wird neu gerechnet …'; busy('Rechne alle '+state.flights.length+' Flüge neu. Das dauert ein bis zwei Minuten, die Seite bleibt bedienbar …',0.05); const ok=await refresh(); if(ok){ const code=$('#clubCode').value.trim(); let saved=false; if(code){ busy('Speichere Ergebnis für alle Besucher …',null); try{ saved=await saveResult(code); }catch(e){} } busyDone(saved?'Fertig gerechnet und für alle gespeichert. Besucher müssen ab jetzt nicht mehr warten.':'Fertig gerechnet. Mit Code und "Neu berechnen" wird das Ergebnis für alle gespeichert, dann muss kein Besucher mehr warten.'); } }
   }
   function scheduleRole(){ clearTimeout(roleT); roleT=setTimeout(checkRole,400); }
   const LOG_TXT={upload:'Flug hochgeladen',edit:'Flug geändert',delete:'Flug gelöscht',takeoff:'Startplatz benannt',undo:'Rückgängig gemacht'};
@@ -2782,7 +2791,7 @@ svg.leaflet-zoom-animated{will-change:transform}
   function packResult(){
     const r=state.result; if(!r) return null;
     const ev=r.events.map(e=>{ const o={...e}; o.k=fkey(e.f); delete o.f; delete o.geom; delete o.incGeom; return o; });
-    return {sig:r.sig||inputSig(),terr:r.terr,snaps:r.snaps,events:ev,fl:r.fl.map(fkey),gliderOfPilot,classOfPilot,temps,places,cp:checkpoint?{...checkpoint,events:undefined,snaps:undefined}:null};
+    return {sig:r.sig||inputSig(),terr:r.terr,snaps:r.snaps,events:ev,fl:r.fl.map(fkey),gliderOfPilot,classOfPilot,temps,places,cp:checkpoint?{...checkpoint,events:undefined,snaps:undefined}:null,cp2:checkpoint2?{...checkpoint2,events:undefined,snaps:undefined}:null};
   }
   function extendSnaps(snaps){
     if(!snaps.length) return snaps;
@@ -2797,21 +2806,27 @@ svg.leaflet-zoom-animated{will-change:transform}
     Object.assign(gliderOfPilot,data.gliderOfPilot||{}); Object.assign(classOfPilot,data.classOfPilot||{}); if(data.temps) for(const k in data.temps){ if(temps[k]==null&&data.temps[k]!=null) temps[k]=data.temps[k]; } if(data.places) for(const k in data.places){ const v=data.places[k]; if(v&&v.v===3&&!placeOf({coords:[k.split(',').reverse().map(Number)]})) places[k]=v; }
     const events=data.events.map(o=>{ const e={...o,f:byKey[o.k]}; delete e.k; return e; }).filter(e=>e.f);
     state.result={terr:data.terr,snaps:extendSnaps(data.snaps),events,fl:data.fl.map(k=>byKey[k]).filter(Boolean),sig:data.sig};
-    if(data.cp) checkpoint={...data.cp,events:data.events.filter(o=>!o.invalid&&o.k.split('|')[1]<=data.cp.date),snaps:data.snaps.filter(sn=>sn.date<=data.cp.date)};
+    if(data.cp) checkpoint={...data.cp,events:data.events.filter(o=>!o.invalid&&o.k.split('|')[1]<=data.cp.date),snaps:data.snaps.filter(sn=>sn.date<=data.cp.date)}; checkpoint2=data.cp2?{...data.cp2,events:data.events.filter(o=>!o.invalid&&o.k.split('|')[1]<=data.cp2.date),snaps:data.snaps.filter(sn=>sn.date<=data.cp2.date)}:null;
   }
-  function absorbCache(data){ if(!data) return; Object.assign(gliderOfPilot,data.gliderOfPilot||{}); Object.assign(classOfPilot,data.classOfPilot||{}); if(data.temps) for(const k in data.temps){ if(temps[k]==null&&data.temps[k]!=null) temps[k]=data.temps[k]; } if(data.places) for(const k in data.places){ const v=data.places[k]; if(v&&v.v===3&&!placeOf({coords:[k.split(',').reverse().map(Number)]})) places[k]=v; } if(data.cp) checkpoint={...data.cp,events:data.events.filter(o=>!o.invalid&&o.k.split('|')[1]<=data.cp.date),snaps:data.snaps.filter(sn=>sn.date<=data.cp.date)}; }
+  function absorbCache(data){ if(!data) return; Object.assign(gliderOfPilot,data.gliderOfPilot||{}); Object.assign(classOfPilot,data.classOfPilot||{}); if(data.temps) for(const k in data.temps){ if(temps[k]==null&&data.temps[k]!=null) temps[k]=data.temps[k]; } if(data.places) for(const k in data.places){ const v=data.places[k]; if(v&&v.v===3&&!placeOf({coords:[k.split(',').reverse().map(Number)]})) places[k]=v; } if(data.cp) checkpoint={...data.cp,events:data.events.filter(o=>!o.invalid&&o.k.split('|')[1]<=data.cp.date),snaps:data.snaps.filter(sn=>sn.date<=data.cp.date)}; checkpoint2=data.cp2?{...data.cp2,events:data.events.filter(o=>!o.invalid&&o.k.split('|')[1]<=data.cp2.date),snaps:data.snaps.filter(sn=>sn.date<=data.cp2.date)}:null; }
+  // Ergebnis gepackt speichern (gzip + base64): die Zwischenstände mit allen Flächen werden sonst über die Saison zu groß und fielen weg
+  async function gzB64(str){ const st=new Blob([str]).stream().pipeThrough(new CompressionStream('gzip')); const u=new Uint8Array(await new Response(st).arrayBuffer()); let b=''; for(let i=0;i<u.length;i+=0x8000) b+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(b); }
+  async function unB64(b64){ const bin=atob(b64); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); const st=new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip')); return await new Response(st).text(); }
   async function loadResult(){
     const r=await fetch(cfg.supabaseUrl+'/rest/v1/results?select=data&order=id.desc&limit=1&club_id=eq.'+encodeURIComponent(state.club||'hohewand')+'&season=eq.'+(state.season??currentSeason()),{headers:dbHeaders()});
-    if(!r.ok) return null; const j=await r.json(); return j.length?j[0].data:null;
+    if(!r.ok) return null; const j=await r.json(); let d=j.length?j[0].data:null; if(d&&d.z){ try{ d=JSON.parse(await unB64(d.z)); }catch(e){ d=null; } } return d;
   }
   async function saveResult(code){
     const data=packResult(); if(!data) return false;
-    const enc=d=>JSON.stringify({code,payload:d,n:state.flights.length,p_club:state.club,p_season:state.season},(k,v)=>typeof v==='number'&&!Number.isInteger(v)?Math.round(v*1e6)/1e6:v);
-    let body=enc(data);
-    if(body.length>9000000){ data.cp=null; body=enc(data); }
+    const round=(k,v)=>typeof v==='number'&&!Number.isInteger(v)?Math.round(v*1e6)/1e6:v;
+    const canZ=typeof CompressionStream!=='undefined'&&typeof DecompressionStream!=='undefined';
+    const enc=async d=>{ const pl=canZ?{z:await gzB64(JSON.stringify(d,round)),v:1}:d; return JSON.stringify({code,payload:pl,n:state.flights.length,p_club:state.club,p_season:state.season},round); };
+    let body=await enc(data);
+    if(body.length>9000000&&data.cp2){ data.cp2=null; body=await enc(data); }
+    if(body.length>9000000){ data.cp=null; body=await enc(data); }
     const msgOf=async r=>{ let m=''; try{ const j=await r.clone().json(); m=j.message||j.error||''; }catch(e){ try{ m=await r.clone().text(); }catch(x){} } return (m||('HTTP '+r.status)).slice(0,160); };
     let r=await fetch(cfg.supabaseUrl+'/rest/v1/rpc/save_result',{method:'POST',headers:dbHeaders(),body});
-    if(!r.ok&&data.cp){ const m=await msgOf(r); if(/groß|large|size/i.test(m)){ data.cp=null; r=await fetch(cfg.supabaseUrl+'/rest/v1/rpc/save_result',{method:'POST',headers:dbHeaders(),body:enc(data)}); } }
+    if(!r.ok&&data.cp){ const m=await msgOf(r); if(/groß|large|size/i.test(m)){ data.cp=null; data.cp2=null; body=await enc(data); r=await fetch(cfg.supabaseUrl+'/rest/v1/rpc/save_result',{method:'POST',headers:dbHeaders(),body}); } }
     saveResult.lastError=r.ok?'':(await msgOf(r))+' · Größe '+Math.round(body.length/1e6*10)/10+' MB';
     return r.ok;
   }
@@ -2833,7 +2848,7 @@ svg.leaflet-zoom-animated{will-change:transform}
     try{ localStorage.setItem('xc-club-code',code); }catch(e){}
     $('#recalcBtn').disabled=true;
     if(state.result&&state.result.fresh&&state.result.sig===inputSig()){ busy('Ergebnis ist aktuell, speichere für alle Besucher …',null); const ok=await saveResult(code); busyDone(ok?'Ergebnis gespeichert, Besucher sehen es ab jetzt sofort.':''); if(!ok) showErr('Ergebnis konnte nicht gespeichert werden: '+(saveResult.lastError||'unbekannter Fehler')); $('#recalcBtn').disabled=false; return; }
-    checkpoint=null; busy('Berechne alles neu …',0.1); const done=await recalcAndSave(code); if(!done){ $('#recalcBtn').disabled=false; return; } const m=$('#err').textContent; if(/nicht/.test(m)) busyDone(''); else { busyDone(m); showErr(''); } $('#recalcBtn').disabled=false;
+    checkpoint=null; checkpoint2=null; busy('Berechne alles neu …',0.1); const done=await recalcAndSave(code); if(!done){ $('#recalcBtn').disabled=false; return; } const m=$('#err').textContent; if(/nicht/.test(m)) busyDone(''); else { busyDone(m); showErr(''); } $('#recalcBtn').disabled=false;
   });
 
   async function start(){
